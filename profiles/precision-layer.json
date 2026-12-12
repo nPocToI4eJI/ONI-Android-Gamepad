@@ -1,0 +1,12 @@
+{
+  "bindings": {
+    "L3": "PRECISION",
+    "R3": "LAYER"
+  },
+  "shiftedBindings": {
+    "A": "F1",
+    "B": "F2",
+    "X": "F3",
+    "Y": "F4"
+  }
+}

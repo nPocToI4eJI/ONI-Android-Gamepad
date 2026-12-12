@@ -1,0 +1,80 @@
+name: Build ONI Android Gamepad
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run profile regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/test
+          curl --fail --silent --show-error --retry 2 -o build/json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
+          javac -source 8 -target 8 -cp build/json.jar -d build/test android/Config.java android/Radial.java tests/ConfigTest.java
+          java -cp build/test:build/json.jar oni.android.gamepad.ConfigTest
+      - name: Compile Android bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          JAR="$(find "$SDK/platforms" -name android.jar | sort -V | tail -1)"
+          D8="$(find "$SDK/build-tools" -type f -name d8 | sort -V | tail -1)"
+          test -f "$JAR"
+          test -x "$D8"
+          mkdir -p build/classes build/dex
+          javac -source 8 -target 8 -classpath "$JAR" -d build/classes android/Bridge.java android/Config.java android/ProfileEditor.java android/Radial.java android/RadialView.java android/ControllerTest.java
+          jar cf build/bridge.jar -C build/classes .
+          "$D8" --min-api 26 --lib "$JAR" --output build/dex build/bridge.jar
+          test -s build/dex/classes.dex
+      - name: Compile mod
+        run: dotnet build src/Probe.csproj -c Release
+      - name: Package mod
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p package/ONIAndroidGamepad
+          cp src/bin/Release/netstandard2.0/ONIAndroidGamepad.dll package/ONIAndroidGamepad/
+          cp LICENSE package/ONIAndroidGamepad/LICENSE
+          cp README.md package/ONIAndroidGamepad/README.md
+          cat > package/ONIAndroidGamepad/mod.yaml <<'MOD'
+          title: "ONI Android Gamepad"
+          description: "Configurable gamepad controls for ONI on OxyDroid. By nPocTo_4eJI. Hold View for settings."
+          staticID: "OniAndroidGamepad.Diagnostic"
+          MOD
+          cat > package/ONIAndroidGamepad/mod_info.yaml <<'INFO'
+          supportedContent: ALL
+          minimumSupportedBuild: 766087
+          version: "1.0.0"
+          APIVersion: 2
+          INFO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONIAndroidGamepad-v1.0.0
+          path: package/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Prepare release ZIP and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          (cd package && zip -q -r ../dist/ONIAndroidGamepad.zip ONIAndroidGamepad)
+          (cd dist && sha256sum ONIAndroidGamepad.zip > SHA256SUMS.txt)
+          unzip -t dist/ONIAndroidGamepad.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONIAndroidGamepad-v1.0.0-release-package
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

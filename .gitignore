@@ -1,0 +1,6 @@
+build/
+package/
+src/bin/
+src/obj/
+*.log
+*.apk
